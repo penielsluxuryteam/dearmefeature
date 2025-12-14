@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Dear Me in 90 Days</title>
+  <style>
+    body {
+      font-family: 'Helvetica Neue', sans-serif;
+      background: linear-gradient(135deg, #fde2e4, #fff0f5);
+      color: #333;
+      margin: 0;
+      padding: 0;
+    }
+    .container {
+      max-width: 600px;
+      margin: 40px auto;
+      background: #fff;
+      border-radius: 20px;
+      padding: 30px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.1);
+    }
+    h1 { text-align: center; color: #c72f61; }
+    h3 { text-align: center; font-weight: normal; color: #a63e7c; }
+    textarea, input {
+      width: 100%;
+      padding: 12px;
+      margin: 10px 0 20px;
+      border-radius: 10px;
+      border: 1px solid #ccc;
+      font-size: 16px;
+      box-sizing: border-box;
+    }
+    textarea:focus, input:focus { outline: none; border-color: #c72f61; }
+    button#lockBtn {
+      width: 100%;
+      padding: 15px;
+      background: #ff66aa;
+      color: #fff;
+      font-size: 18px;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+    button#lockBtn:hover { background: #d0005b; }
+    .privacy-note, .helper-text, .footer-note { font-size: 12px; color: #666; margin-top: -10px; margin-bottom: 20px; }
+    #messageBox { white-space: pre-wrap; display: none; margin-top:20px; }
+  </style>
+</head>
+<body>
+<main class="container">
+  <h1>Dear Me in 90 Days</h1>
+  <h3>Here’s what I want you to know…</h3>
+  <p class="privacy-note">
+    This message is locked on your own device before it is saved.  
+    We cannot read it, access it, or recover it.  
+    Your words belong to you alone.
+  </p>
+
+  <label for="message">Write your message</label>
+  <textarea id="message" rows="8" placeholder="Dear me, by the time you’re reading this…"></textarea>
+
+  <label for="passphrase">Create a secret key</label>
+  <p class="helper-text">
+    This key unlocks your message after 90 days.  
+    Keep it safely in the slot provided at the back of your journal.
+  </p>
+  <input type="password" id="passphrase" placeholder="A word or phrase you’ll remember">
+  <label for="confirm">Confirm secret key</label>
+  <input type="password" id="confirm" placeholder="Re-enter your secret key">
+  <button id="lockBtn">Lock this message for my future self</button>
+  <p class="footer-note">Some things are meant to be opened when the time is right.</p>
+
+  <hr style="margin:40px 0;">
+  <h1>Unlock Message</h1>
+  <p id="status">Enter the link with your locked message below:</p>
+  <input type="text" id="unlockLink" placeholder="Paste your link here" style="width:100%;padding:10px;margin-bottom:10px;">
+  <input type="password" id="unlockPass" placeholder="Enter your secret key" style="width:100%;padding:10px;margin-bottom:10px;">
+  <button id="decryptBtn" style="width:100%;padding:12px;background:#ff66aa;color:#fff;border:none;border-radius:10px;cursor:pointer;">Unlock Message</button>
+  <h3 id="messageBox"></h3>
+</main>
+
+<script>
+document.getElementById('lockBtn').addEventListener('click', async () => {
+  const message = document.getElementById('message').value.trim();
+  const pass = document.getElementById('passphrase').value.trim();
+  const confirmPass = document.getElementById('confirm').value.trim();
+  if(!message||!pass||!confirmPass){alert('Please fill in all fields.');return;}
+  if(pass!==confirmPass){alert('Secret keys do not match.');return;}
+
+  // Encryption logic
+  const enc=new TextEncoder();
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const keyMaterial=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:100000,hash:'SHA-256'},keyMaterial,{name:'AES-GCM',length:256},false,['encrypt']);
+  const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(message));
+  const unlockDate=new Date(); unlockDate.setDate(unlockDate.getDate()+90);
+  const unlockISO=unlockDate.toISOString().split('T')[0];
+  const payload={data:btoa(String.fromCharCode(...new Uint8Array(encrypted))),iv:btoa(String.fromCharCode(...iv)),salt:btoa(String.fromCharCode(...salt)),unlock:unlockISO};
+  const link=window.location.href.split('#')[0]+'#data='+encodeURIComponent(JSON.stringify(payload));
+
+  // Confirmation message
+  alert("Congratulations, Bloom Queen! 🌸\n\nIn 90 days, you’ll be able to read your message by scanning the special QR code at the back of your journal.\nMake sure your secret key is written in the slot provided there.");
+});
+
+document.getElementById('decryptBtn').addEventListener('click', async () => {
+  const link=document.getElementById('unlockLink').value.trim();
+  const pass=document.getElementById('unlockPass').value.trim();
+  if(!link||!pass){alert('Enter link and secret key.');return;}
+  const hash=link.split('#data=')[1];
+  if(!hash){alert('Invalid link.');return;}
+  let payload;
+  try{payload=JSON.parse(decodeURIComponent(hash));}catch(e){alert('Invalid link data.');return;}
+  const today=new Date().toISOString().split('T')[0];
+  if(today<payload.unlock){alert('Your message is locked until '+payload.unlock);return;}
+  const enc=new TextEncoder();
+  const dec=new TextDecoder();
+  const salt=Uint8Array.from(atob(payload.salt),c=>c.charCodeAt(0));
+  const iv=Uint8Array.from(atob(payload.iv),c=>c.charCodeAt(0));
+  const data=Uint8Array.from(atob(payload.data),c=>c.charCodeAt(0));
+  try{
+    const keyMaterial=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
+    const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:100000,hash:'SHA-256'},keyMaterial,{name:'AES-GCM',length:256},false,['decrypt']);
+    const decrypted=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,data);
+    document.getElementById('messageBox').innerText=dec.decode(decrypted);
+    document.getElementById('messageBox').style.display='block';
+  }catch(e){alert('Wrong secret key or corrupted data.');}
+});
+</script>
+</body>
+</html>
